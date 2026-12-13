@@ -148,10 +148,11 @@ test('Default config only ships Gemini pool and UI override supports custom pool
     assert.equal(badDelete.ok, false);
     assert.ok(badDelete.errors.some((e) => e.includes('gemini_pro')));
 
-    // coordinator and overmind removed; advisor removed in favor of native CLI --advisor & IDE model
+    // coordinator and coder removed (merged into overmind); advisor removed in favor of native CLI --advisor & IDE model
     assert.equal(def.roles.coordinator, undefined);
-    assert.equal(def.roles.overmind, undefined);
+    assert.equal(def.roles.coder, undefined);
     assert.equal(def.roles.advisor, undefined);
+    assert.ok(def.roles.overmind);
 
     // Rejects custom CLI pool missing cliBin
     const missingBin = saveTeamConfigOverride({
@@ -356,11 +357,11 @@ test('telemetry-report aggregates pools, gate blocks, skills, and PostToolUse na
     handleHookPayload({
       hookEventName: 'PostToolUse',
       conversationId: 'conv-1',
-      toolCall: { name: 'invoke_subagent', args: { TypeName: 'coder', Model: 'inherit' } },
+      toolCall: { name: 'invoke_subagent', args: { TypeName: 'overmind', Model: 'inherit' } },
     });
 
     const events = readEvents();
-    assert.ok(events.some((e) => e.kind === 'native.tool_completed' && e.role === 'coder'));
+    assert.ok(events.some((e) => e.kind === 'native.tool_completed' && e.role === 'overmind'));
 
     const report = buildTelemetryReport({ days: 30 });
     assert.equal(report.overview.totalEvents, 3);
@@ -368,7 +369,7 @@ test('telemetry-report aggregates pools, gate blocks, skills, and PostToolUse na
     assert.equal(report.overview.succeeded, 2);
     assert.equal(report.byPool.gemini_pro.totalTokens, 10000);
     assert.equal(report.byPool.antigravity_native.count, 1);
-    assert.equal(report.byRole.coder.count, 1);
+    assert.equal(report.byRole.overmind.count, 1);
     assert.equal(report.gateBlocks[0].gate, 'isolation');
     assert.equal(report.skillsUsed[0].name, 'contract-first-architect');
   });

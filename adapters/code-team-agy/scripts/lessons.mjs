@@ -52,7 +52,7 @@ export function runAllChecks({ briefsDir } = {}) {
 
   // 3. Verify all 4 agent definitions exist
   checksRun.push('agents-present');
-  for (const agent of ['coder.md', 'worker.md', 'explore.md', 'verify.md']) {
+  for (const agent of ['overmind.md', 'worker.md', 'explore.md', 'verify.md']) {
     if (!fs.existsSync(path.join(root, 'agents', agent))) {
       errors.push(`缺少角色定义: agents/${agent}`);
     }

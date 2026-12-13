@@ -54,7 +54,7 @@ export function publishBrief({ sourcePath, planId, pkgId, skills = [] }) {
 
   appendEvent({
     kind: 'brief.published',
-    role: 'coder',
+    role: 'overmind',
     planId,
     pkgId,
     status: 'succeeded',

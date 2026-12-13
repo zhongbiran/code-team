@@ -1091,12 +1091,12 @@
       if (draftRoles.worker) draftRoles.worker = { pool: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' };
       if (draftRoles.explore) draftRoles.explore = { pool: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' };
       const geminiDef = configState?.defaultConfig?.roles || {};
-      for (const r of ['coder', 'verify']) {
+      for (const r of ['overmind', 'verify']) {
         if (draftRoles[r] && geminiDef[r]) {
           draftRoles[r] = { pool: geminiDef[r].pool, model: geminiDef[r].model };
         }
       }
-      await persistConfig('已一键启用 MiniMax池（Worker/Explore=M3.1-Flash + 原生 M4 顾问 + low effort，Coder/Verify=Gemini 4 Neon Medium）');
+      await persistConfig('已一键启用 MiniMax池（Worker/Explore=M3.1-Flash + 原生 M4 顾问 + low effort，Overmind/Verify=Gemini 4 Neon Medium）');
     });
 
     document.getElementById('exportConfigBtn').addEventListener('click', async () => {

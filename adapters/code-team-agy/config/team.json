@@ -17,8 +17,8 @@
     }
   },
   "roles": {
-    "coder": {
-      "label": "Coder 技术总控（规划 / 契约 / 攻坚）",
+    "overmind": {
+      "label": "Overmind 技术总控（规划 / 契约 / 攻坚）",
       "kind": "architect_lead",
       "subagentTier": "inherit",
       "pool": "gemini_pro",
