@@ -17,33 +17,15 @@
     }
   },
   "roles": {
-    "coordinator": {
-      "label": "主会话调度台",
-      "kind": "coordinator",
-      "pool": "gemini_pro",
-      "model": "gemini-4-hydrogen-medium",
-      "skills": ["code-team-workflow", "dual-backend-router"]
-    },
-    "overmind": {
-      "label": "Overmind 总规划师",
-      "kind": "decision",
+    "coder": {
+      "label": "Coder 技术总控（规划 / 契约 / 攻坚）",
+      "kind": "architect_lead",
       "subagentTier": "inherit",
       "pool": "gemini_pro",
-      "model": "gemini-4-neon-high",
+      "model": "gemini-4-neon-medium",
       "skills": [
         "brainstorming",
         "writing-plans",
-        "contract-first-architect",
-        "dual-backend-router"
-      ]
-    },
-    "coder": {
-      "label": "Coder 技术总牵头 / 难点攻坚",
-      "kind": "architect_spike",
-      "subagentTier": "inherit",
-      "pool": "gemini_pro",
-      "model": "gemini-4-neon-high",
-      "skills": [
         "contract-first-architect",
         "root-cause-and-escalation",
         "systematic-debugging",

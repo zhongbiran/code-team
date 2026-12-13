@@ -86,6 +86,15 @@ export async function discoverInstalledClis() {
       };
     })
   );
+  const rtkCheck = await testCliAvailability({ cliAdapter: 'custom', cliBin: 'rtk' });
+  results.push({
+    cliAdapter: 'rtk',
+    label: 'RTK (Rust Token Killer · 上下文压缩)',
+    installed: rtkCheck.ok,
+    bin: rtkCheck.bin,
+    version: rtkCheck.version || null,
+    error: rtkCheck.ok ? null : '未安装（推荐: brew install rtk 或 github.com/rtk-ai/rtk）',
+  });
   return results;
 }
 
@@ -142,7 +151,7 @@ export function buildCliInvocation({
 }) {
   const bin = resolveCliBinary(cliAdapter, cliBin);
   const extra = splitExtraArgs(extraArgs);
-  const readOnly = role === 'explore' || role === 'verify' || role === 'overmind';
+  const readOnly = role === 'explore' || role === 'verify';
 
   if (cliAdapter === 'mcode') {
     const args = ['exec', '--cwd', cwd, '--prompt-mode', 'coding', '--output-format', 'json'];
