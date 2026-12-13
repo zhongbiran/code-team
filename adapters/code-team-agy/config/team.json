@@ -1,17 +1,10 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "host": "antigravity",
   "pools": {
-    "claude_pro": {
-      "label": "Google AI Pro · Claude 独立配额池",
-      "models": [
-        "claude-opus-5-5-high",
-        "claude-opus-5-5-medium",
-        "claude-sonnet-5-5-medium"
-      ]
-    },
     "gemini_pro": {
-      "label": "Google AI Pro · Gemini 4 独立配额池",
+      "label": "Gemini 4 默认配额池",
+      "builtin": true,
       "models": [
         "gemini-4-carbon-high",
         "gemini-4-carbon-medium",
@@ -21,28 +14,22 @@
         "gemini-4-hydrogen-medium",
         "gemini-4-hydrogen-low"
       ]
-    },
-    "minimax_sub": {
-      "label": "MiniMax 独立订阅 · mcode exec 并发池",
-      "cli": "/Users/biranzhong/.minimax-code/bin/mcode",
-      "model": "minimax/MiniMax-M3.1-Flash",
-      "effort": "high",
-      "maxContextWindow": 512000
     }
   },
   "roles": {
     "coordinator": {
       "label": "主会话调度台",
-      "primary": { "pool": "gemini_pro", "model": "gemini-4-hydrogen-medium" },
-      "skills": ["code-team-agy", "dual-backend-router"]
+      "kind": "coordinator",
+      "pool": "gemini_pro",
+      "model": "gemini-4-hydrogen-medium",
+      "skills": ["code-team-workflow", "dual-backend-router"]
     },
     "overmind": {
       "label": "Overmind 总规划师",
       "kind": "decision",
       "subagentTier": "pro",
-      "primary": { "pool": "claude_pro", "model": "claude-opus-5-5-medium" },
-      "fallback": { "pool": "gemini_pro", "model": "gemini-4-neon-high" },
-      "escalation": { "pool": "gemini_pro", "model": "gemini-4-carbon-medium" },
+      "pool": "gemini_pro",
+      "model": "gemini-4-neon-high",
       "skills": [
         "brainstorming",
         "writing-plans",
@@ -54,9 +41,8 @@
       "label": "Coder 技术总牵头 / 难点攻坚",
       "kind": "architect_spike",
       "subagentTier": "pro",
-      "primary": { "pool": "claude_pro", "model": "claude-opus-5-5-high" },
-      "fallback": { "pool": "gemini_pro", "model": "gemini-4-neon-high" },
-      "escalation": { "pool": "gemini_pro", "model": "gemini-4-carbon-high" },
+      "pool": "gemini_pro",
+      "model": "gemini-4-neon-high",
       "skills": [
         "contract-first-architect",
         "root-cause-and-escalation",
@@ -68,21 +54,8 @@
       "label": "Worker 快速并发执行者",
       "kind": "execution",
       "subagentTier": "flash",
-      "primary": {
-        "pool": "minimax_sub",
-        "backend": "mcode-exec",
-        "model": "minimax/MiniMax-M3.1-Flash",
-        "effort": "high",
-        "mode": "lightweight",
-        "promptMode": "coding",
-        "maxSteps": 100,
-        "timeout": "20m"
-      },
-      "fallback": {
-        "pool": "gemini_pro",
-        "backend": "antigravity-native",
-        "model": "gemini-4-hydrogen-medium"
-      },
+      "pool": "gemini_pro",
+      "model": "gemini-4-hydrogen-medium",
       "skills": [
         "test-driven-development",
         "verification-before-completion",
@@ -93,29 +66,16 @@
       "label": "Explore 只读侦察兵",
       "kind": "recon",
       "subagentTier": "flash_lite",
-      "primary": {
-        "pool": "minimax_sub",
-        "backend": "mcode-exec",
-        "model": "minimax/MiniMax-M3.1-Flash",
-        "effort": "high",
-        "mode": "lightweight",
-        "promptMode": "coding",
-        "maxSteps": 20,
-        "timeout": "5m"
-      },
-      "fallback": {
-        "pool": "gemini_pro",
-        "backend": "antigravity-native",
-        "model": "gemini-4-hydrogen-low"
-      },
+      "pool": "gemini_pro",
+      "model": "gemini-4-hydrogen-low",
       "skills": []
     },
     "verify": {
-      "label": "Verify 异构交叉验收官",
+      "label": "Verify 独立交叉验收官",
       "kind": "verification",
       "subagentTier": "pro",
-      "primary": { "pool": "claude_pro", "model": "claude-sonnet-5-5-medium" },
-      "fallback": { "pool": "gemini_pro", "model": "gemini-4-neon-medium" },
+      "pool": "gemini_pro",
+      "model": "gemini-4-neon-medium",
       "skills": [
         "verification-before-completion",
         "requesting-code-review"
@@ -141,8 +101,7 @@
     ]
   },
   "limits": {
-    "maxParallelMinimaxWorkers": 4,
-    "maxParallelHydrogenWorkers": 2,
+    "maxParallelWorkers": 2,
     "workerSoftContextTokens": 180000,
     "workerHardContextTokens": 512000,
     "workerMaxSteps": 100,

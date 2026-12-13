@@ -1,0 +1,6 @@
+{
+  "name": "code_team_telemetry_board",
+  "version": "2.1.0",
+  "type": "module",
+  "description": "Code Team telemetry, diagnostics & model config sidecar"
+}

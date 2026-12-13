@@ -17,29 +17,125 @@ export function resolvePluginRoot() {
   return path.resolve(__dirname, '..');
 }
 
+export function getDefaultPluginDataDir() {
+  return path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'code-team-agy');
+}
+
 /**
  * Resolve persistent plugin data directory.
- * Antigravity injects PLUGIN_DATA for installed plugins; fallback cleanly to
- * ~/.gemini/antigravity/plugin-data/code-team-agy when invoked standalone via CLI.
+ * Explicit CODE_TEAM_DATA_DIR / CODE_TEAM_AGY_DATA_DIR overrides PLUGIN_DATA so the
+ * Sidecar can reliably fall back to the shared hook data directory when Antigravity
+ * injects an empty sidecar-scoped PLUGIN_DATA.
  */
 export function resolvePluginDataDir() {
+  const explicit = process.env.CODE_TEAM_DATA_DIR || process.env.CODE_TEAM_AGY_DATA_DIR;
+  if (explicit) {
+    fs.mkdirSync(explicit, { recursive: true });
+    return path.resolve(explicit);
+  }
   if (process.env.PLUGIN_DATA) {
     fs.mkdirSync(process.env.PLUGIN_DATA, { recursive: true });
     return path.resolve(process.env.PLUGIN_DATA);
   }
-  if (process.env.CODE_TEAM_AGY_DATA_DIR) {
-    fs.mkdirSync(process.env.CODE_TEAM_AGY_DATA_DIR, { recursive: true });
-    return path.resolve(process.env.CODE_TEAM_AGY_DATA_DIR);
-  }
-  const fallback = path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'code-team-agy');
+  const fallback = getDefaultPluginDataDir();
   fs.mkdirSync(fallback, { recursive: true });
   return fallback;
 }
 
-export function loadTeamConfig() {
+export function loadDefaultTeamConfig() {
   const root = resolvePluginRoot();
   const configPath = path.join(root, 'config', 'team.json');
   return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+}
+
+export function getTeamConfigOverridePath() {
+  return path.join(resolvePluginDataDir(), 'team-config.json');
+}
+
+export function mergeTeamConfig(baseConfig, override) {
+  const merged = structuredClone(baseConfig);
+  if (!override || typeof override !== 'object') {
+    return merged;
+  }
+
+  if (override.pools && typeof override.pools === 'object') {
+    const nextPools = {};
+    // Always preserve built-in gemini_pro pool first
+    const baseGemini = merged.pools?.gemini_pro;
+    const overrideGemini = override.pools.gemini_pro;
+    if (baseGemini) {
+      nextPools.gemini_pro = {
+        ...baseGemini,
+        label:
+          typeof overrideGemini?.label === 'string' && overrideGemini.label.trim()
+            ? overrideGemini.label.trim()
+            : baseGemini.label,
+        builtin: true,
+        models:
+          Array.isArray(overrideGemini?.models) && overrideGemini.models.length > 0
+            ? [...new Set(overrideGemini.models.map((m) => String(m).trim()).filter(Boolean))]
+            : [...baseGemini.models],
+      };
+    }
+    for (const [poolId, poolDef] of Object.entries(override.pools)) {
+      if (poolId === 'gemini_pro' || !poolDef || typeof poolDef !== 'object') continue;
+      const models = Array.isArray(poolDef.models)
+        ? [...new Set(poolDef.models.map((m) => String(m).trim()).filter(Boolean))]
+        : [];
+      if (models.length === 0) continue;
+      const validAdapters = ['mcode', 'claude', 'codex', 'pi', 'custom'];
+      const cliAdapter = validAdapters.includes(poolDef.cliAdapter) ? poolDef.cliAdapter : 'mcode';
+      nextPools[poolId] = {
+        label: typeof poolDef.label === 'string' && poolDef.label.trim() ? poolDef.label.trim() : poolId,
+        builtin: false,
+        cliAdapter,
+        cliBin: typeof poolDef.cliBin === 'string' ? poolDef.cliBin.trim() : '',
+        advisorModel: typeof poolDef.advisorModel === 'string' ? poolDef.advisorModel.trim() : '',
+        effort: typeof poolDef.effort === 'string' ? poolDef.effort.trim() : '',
+        extraArgs: typeof poolDef.extraArgs === 'string' ? poolDef.extraArgs.trim() : '',
+        fallbackPool:
+          typeof poolDef.fallbackPool === 'string' && poolDef.fallbackPool.trim()
+            ? poolDef.fallbackPool.trim()
+            : 'gemini_pro',
+        cooldownSeconds:
+          Number.isFinite(Number(poolDef.cooldownSeconds)) && Number(poolDef.cooldownSeconds) >= 30
+            ? Math.round(Number(poolDef.cooldownSeconds))
+            : 600,
+        models,
+      };
+    }
+    merged.pools = nextPools;
+  }
+
+  if (override.roles && typeof override.roles === 'object') {
+    for (const [roleId, roleDef] of Object.entries(merged.roles || {})) {
+      const ov = override.roles[roleId];
+      if (!ov || typeof ov !== 'object') continue;
+      const poolId = typeof ov.pool === 'string' ? ov.pool.trim() : '';
+      const modelId = typeof ov.model === 'string' ? ov.model.trim() : '';
+      const pool = merged.pools?.[poolId];
+      if (pool && Array.isArray(pool.models) && pool.models.includes(modelId)) {
+        roleDef.pool = poolId;
+        roleDef.model = modelId;
+      }
+    }
+  }
+
+  return merged;
+}
+
+export function loadTeamConfig() {
+  const baseConfig = loadDefaultTeamConfig();
+  const overridePath = getTeamConfigOverridePath();
+  if (!fs.existsSync(overridePath)) {
+    return baseConfig;
+  }
+  try {
+    const override = JSON.parse(fs.readFileSync(overridePath, 'utf8'));
+    return mergeTeamConfig(baseConfig, override);
+  } catch {
+    return baseConfig;
+  }
 }
 
 export function getEventsFilePath() {

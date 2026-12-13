@@ -1,24 +1,25 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateBriefContent } from '../checks/brief-contract.mjs';
-import { getStateFilePath, loadTeamConfig } from './data-paths.mjs';
+import { resolveCliBinary, runNativeCliAgent } from './cli-runner.mjs';
+import { getStateFilePath, loadDefaultTeamConfig, loadTeamConfig } from './data-paths.mjs';
+import {
+  getPoolHealth,
+  isQuotaOrRateLimitError,
+  markPoolExhausted,
+} from './pool-health.mjs';
 import { appendEvent } from './record-event.mjs';
 
 function loadCooldownState() {
   const file = getStateFilePath('cooldown.json');
-  if (!fs.existsSync(file)) return { minimaxRateLimitedUntil: 0, packages: {} };
+  if (!fs.existsSync(file)) return { packages: {} };
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    return { minimaxRateLimitedUntil: 0, packages: {} };
+    return { packages: {} };
   }
-}
-
-function saveCooldownState(state) {
-  const file = getStateFilePath('cooldown.json');
-  fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
 }
 
 function ensureWorktree(repoDir, planId, pkgId) {
@@ -43,78 +44,103 @@ function ensureWorktree(repoDir, planId, pkgId) {
   }
 }
 
-export function decideBackend({ requested = 'auto', role = 'worker', needsNativeBrowser = false, team = loadTeamConfig(), cooldown = loadCooldownState(), now = Date.now() }) {
-  const mcodeCli = team.pools?.minimax_sub?.cli || '/Users/biranzhong/.minimax-code/bin/mcode';
-  const mcodeExists = fs.existsSync(mcodeCli);
-  const roleCfg = team.roles?.[role] || team.roles.worker;
-  const fallbackModel = roleCfg?.fallback?.model || 'gemini-4-hydrogen-medium';
+function resolveFallbackModel(role, fallbackPoolId, team) {
+  const defaultTeam = loadDefaultTeamConfig();
+  const fbPool = team.pools?.[fallbackPoolId] || defaultTeam.pools?.gemini_pro;
+  const defRole = defaultTeam.roles?.[role] || defaultTeam.roles?.worker;
+  if (defRole && fbPool?.models?.includes(defRole.model)) {
+    return defRole.model;
+  }
+  return fbPool?.models?.[0] || 'gemini-4-hydrogen-medium';
+}
 
-  if (requested === 'hydrogen') {
+export function decideBackend({ role = 'worker', team = loadTeamConfig() } = {}) {
+  const roleCfg = team.roles?.[role] || team.roles?.worker;
+  const pool = roleCfg?.pool || 'gemini_pro';
+  const model = roleCfg?.model || 'gemini-4-hydrogen-medium';
+  const poolDef = team.pools?.[pool];
+  const poolLabel = poolDef?.label || pool;
+  const subagentTier = roleCfg?.subagentTier || 'flash';
+
+  if (pool === 'gemini_pro' || poolDef?.builtin) {
     return {
       backend: 'antigravity-native',
       pool: 'gemini_pro',
-      model: fallbackModel,
-      reason: '显式指定使用 Antigravity 原生 Hydrogen 后端',
+      model,
+      subagentTier,
+      fallbackTriggered: false,
+      reason: `按 UI 配置路由至 ${poolLabel} (${model})`,
     };
   }
 
-  if (needsNativeBrowser) {
+  // Third-party native CLI pool: check health; auto-fallback to keep loop running
+  const fallbackPool = poolDef?.fallbackPool || 'gemini_pro';
+  const health = getPoolHealth(pool);
+
+  if (health.exhausted) {
+    const fallbackModel = resolveFallbackModel(role, fallbackPool, team);
+    const fbLabel = team.pools?.[fallbackPool]?.label || fallbackPool;
+    const fallbackReason = `${poolLabel} 额度耗尽/限流熔断中（剩余 ${health.remainSeconds ?? '?'}s），自动切回 ${fbLabel} 保持 Loop 不中断`;
     return {
-      backend: 'antigravity-native',
-      pool: 'gemini_pro',
+      backend: fallbackPool === 'gemini_pro' ? 'antigravity-native' : `cli:${team.pools?.[fallbackPool]?.cliAdapter || 'mcode'}`,
+      pool: fallbackPool,
       model: fallbackModel,
-      reason: '任务需要 Antigravity 原生 browser/IDE 工具，自动路由至 Gemini 4 Hydrogen',
+      subagentTier,
+      fallbackTriggered: true,
+      originalPool: pool,
+      originalModel: model,
+      fallbackReason,
+      reason: fallbackReason,
     };
   }
 
-  if (!mcodeExists) {
-    return {
-      backend: 'antigravity-native',
-      pool: 'gemini_pro',
-      model: fallbackModel,
-      reason: `未检测到 mcode CLI (${mcodeCli})，自动降级至 Gemini 4 Hydrogen`,
-    };
-  }
-
-  if (requested === 'auto' && cooldown.minimaxRateLimitedUntil > now) {
-    const remainSec = Math.ceil((cooldown.minimaxRateLimitedUntil - now) / 1000);
-    return {
-      backend: 'antigravity-native',
-      pool: 'gemini_pro',
-      model: fallbackModel,
-      reason: `MiniMax 处于撞墙冷却期（剩余 ${remainSec}s），自动分流至 Gemini 4 Hydrogen`,
-    };
-  }
-
+  const cliAdapter = poolDef?.cliAdapter || 'mcode';
+  const cliBin = resolveCliBinary(cliAdapter, poolDef?.cliBin || '');
   return {
-    backend: 'mcode-exec',
-    pool: 'minimax_sub',
-    cli: mcodeCli,
-    model: roleCfg?.primary?.model || 'minimax/MiniMax-M3.1-Flash',
-    effort: roleCfg?.primary?.effort || 'high',
-    mode: roleCfg?.primary?.mode || 'lightweight',
-    promptMode: roleCfg?.primary?.promptMode || 'coding',
-    maxSteps: roleCfg?.primary?.maxSteps || (role === 'explore' ? 20 : 100),
-    timeout: roleCfg?.primary?.timeout || (role === 'explore' ? '5m' : '20m'),
-    reason: '路由至 MiniMax 独立订阅并发池（不消耗 Pro 5h 配额）',
+    backend: `cli:${cliAdapter}`,
+    cliAdapter,
+    cliBin,
+    advisorModel: poolDef?.advisorModel || '',
+    effort: poolDef?.effort || '',
+    extraArgs: poolDef?.extraArgs || '',
+    pool,
+    model,
+    fallbackPool,
+    cooldownSeconds: Number(poolDef?.cooldownSeconds) || 600,
+    subagentTier,
+    fallbackTriggered: false,
+    reason: `按 UI 配置路由至第三方原生 CLI ${poolLabel} (${cliAdapter} / ${model}${poolDef?.advisorModel ? ` + advisor:${poolDef.advisorModel}` : ''})`,
   };
 }
 
-function parseJsonTail(stdoutText) {
-  const lines = stdoutText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i].startsWith('{') && lines[i].endsWith('}')) {
-      try {
-        return JSON.parse(lines[i]);
-      } catch {
-        // continue scanning
-      }
-    }
+export function handlePoolRuntimeFailure({
+  pool,
+  role = 'worker',
+  statusCode = 429,
+  errorMessage = 'quota exceeded',
+  team = loadTeamConfig(),
+} = {}) {
+  const poolDef = team.pools?.[pool];
+  if (!pool || pool === 'gemini_pro' || poolDef?.builtin) {
+    return { ok: false, tripped: false, reason: '内置 Gemini 池不触发第三方切回' };
   }
-  return null;
+  if (!isQuotaOrRateLimitError(statusCode, errorMessage)) {
+    return { ok: false, tripped: false, reason: '非额度/限流错误，不触发池熔断' };
+  }
+  const marked = markPoolExhausted(pool, {
+    reason: errorMessage,
+    statusCode,
+    cooldownSeconds: Number(poolDef?.cooldownSeconds) || 600,
+    fallbackPool: poolDef?.fallbackPool || 'gemini_pro',
+    role,
+  });
+  const fallbackRoute = decideBackend({ role, team });
+  return {
+    ok: true,
+    tripped: true,
+    health: marked.health,
+    fallbackRoute,
+  };
 }
 
 export function dispatchWorker(opts) {
@@ -129,7 +155,7 @@ export function dispatchWorker(opts) {
 
   // 1. Validate brief if provided (Gate 1 & sha256 integrity)
   let promptText = opts.prompt || '';
-  let briefMeta = null;
+  let briefOwnership = [];
   if (opts.brief) {
     if (!fs.existsSync(opts.brief)) {
       return { ok: false, error: `brief 文件不存在: ${opts.brief}` };
@@ -139,9 +165,10 @@ export function dispatchWorker(opts) {
     if (!check.ok) {
       return { ok: false, gateBlocked: true, errors: check.errors };
     }
+    briefOwnership = check.ownership || [];
     const metaPath = opts.brief.replace(/\.md$/, '.meta.json');
     if (fs.existsSync(metaPath)) {
-      briefMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      const briefMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
       if (briefMeta.sha256 && briefMeta.sha256 !== check.sha256) {
         return {
           ok: false,
@@ -161,7 +188,7 @@ export function dispatchWorker(opts) {
     return { ok: false, error: '必须提供 --brief <path> 或 --prompt "<text>"' };
   }
 
-  // 2. Enforce retry cooldown guard (Hard Rule 3)
+  // 2. Enforce retry cooldown guard
   const prevPkg = cooldown.packages?.[pkgKey];
   const cooldownMs = (limits.retryCooldownSeconds || 120) * 1000;
   if (prevPkg && prevPkg.failedAt && Date.now() - prevPkg.failedAt < cooldownMs && !opts.retryAck) {
@@ -170,49 +197,15 @@ export function dispatchWorker(opts) {
       ok: false,
       gateBlocked: true,
       errors: [
-        `硬规则 3 拦截：包 ${pkgKey} 在 ${remainSec}s 冷却期内禁止同规模重派。请先降并发、运行 git status 核查落盘深度，并在续派说明补齐已落盘进度后传 --retry-ack。`,
+        `冷却期拦截：包 ${pkgKey} 在 ${remainSec}s 冷却期内禁止同规模重派。请先降并发、运行 git status 核查落盘深度，并在续派说明补齐已落盘进度后传 --retry-ack。`,
       ],
     };
   }
 
-  // 3. Decide backend
-  const route = decideBackend({
-    requested: opts.backend || 'auto',
-    role,
-    needsNativeBrowser: Boolean(opts.needsNativeBrowser),
-    team,
-    cooldown,
-  });
+  // 3. Resolve role pool & model strictly from active config (default Gemini or UI override)
+  const route = decideBackend({ role, team });
 
-  if (route.backend !== 'mcode-exec') {
-    const decisionPayload = {
-      ok: true,
-      action: 'delegate_to_antigravity_native',
-      role,
-      planId,
-      pkgId,
-      pool: route.pool,
-      recommendedModel: route.model,
-      reason: route.reason,
-      skillsUsed,
-    };
-    appendEvent({
-      kind: 'dispatch.routed_native',
-      role,
-      planId,
-      pkgId,
-      pool: route.pool,
-      backend: 'antigravity-native',
-      model: route.model,
-      status: 'routed',
-      skillsUsed,
-      reason: route.reason,
-    });
-    return decisionPayload;
-  }
-
-  // 4. Prepare working directory / isolated worktree
-  let runCwd = opts.cwd || opts.repo || process.cwd();
+  // 4. Optional isolated worktree preparation
   let worktreeInfo = null;
   if (opts.worktree && role === 'worker') {
     if (!opts.repo) {
@@ -220,149 +213,96 @@ export function dispatchWorker(opts) {
     }
     if (!opts.dryRun) {
       worktreeInfo = ensureWorktree(opts.repo, planId, pkgId);
-      runCwd = worktreeInfo.worktreePath;
     } else {
       worktreeInfo = {
         worktreePath: path.join(opts.repo, '.worktrees', `${planId}-${pkgId}`),
         branch: `wt/${planId}-${pkgId}`,
         dryRun: true,
       };
-      runCwd = worktreeInfo.worktreePath;
     }
   }
 
-  const maxSteps = Number(opts.maxSteps || route.maxSteps);
-  const timeout = String(opts.timeout || route.timeout);
-  const mode = String(opts.mode || route.mode);
-
-  const cliArgs = [
-    'exec',
-    '--cwd',
-    runCwd,
-    '--model',
-    route.model,
-    '--effort',
-    route.effort,
-    '--mode',
-    mode,
-    '--prompt-mode',
-    route.promptMode,
-    '--permission',
-    role === 'explore' ? 'off' : opts.permission || 'smart',
-    '--max-steps',
-    String(maxSteps),
-    '--timeout',
-    timeout,
-    '--output-format',
-    'json',
-    promptText,
-  ];
-
-  if (opts.dryRun) {
-    return {
-      ok: true,
-      dryRun: true,
-      route,
-      worktree: worktreeInfo,
-      command: route.cli,
-      args: cliArgs.slice(0, -1).concat(['<prompt>']),
-      limits: {
-        maxSteps,
-        timeout,
-        softContextTokens: limits.workerSoftContextTokens,
-        hardContextTokens: limits.workerHardContextTokens,
-      },
-      skillsUsed,
-    };
-  }
-
-  appendEvent({
-    kind: 'dispatch.started',
+  const decisionPayload = {
+    ok: true,
+    dryRun: Boolean(opts.dryRun),
+    action: route.backend === 'antigravity-native' ? 'delegate_to_antigravity_native' : 'delegate_to_external_pool',
     role,
     planId,
     pkgId,
+    route,
     pool: route.pool,
-    backend: 'mcode-exec',
-    model: route.model,
-    status: 'started',
-    worktree: worktreeInfo?.worktreePath || null,
-    skillsUsed,
-  });
-
-  const proc = spawnSync(route.cli, cliArgs, {
-    cwd: runCwd,
-    encoding: 'utf8',
-    maxBuffer: 20 * 1024 * 1024,
-  });
-
-  const parsed = parseJsonTail(proc.stdout || '');
-  const rawStatus = parsed?.status || (proc.status === 0 ? 'succeeded' : 'failed');
-  const combinedErr = `${proc.stderr || ''} ${parsed?.error || ''}`;
-  const isRateLimited =
-    /429|rate.?limit|quota|limit exceeded/i.test(combinedErr) || rawStatus === 'timeout';
-
-  const usage = parsed?.usage || null;
-  const warnings = [];
-  if (usage?.inputTokens && limits.workerSoftContextTokens && usage.inputTokens > limits.workerSoftContextTokens) {
-    warnings.push(
-      `软上下文警戒：本包 inputTokens=${usage.inputTokens} 已超过 ${limits.workerSoftContextTokens}，后续禁止继续在同会话追加，请拆新包`
-    );
-  }
-  if (usage?.totalTokens && limits.workerMaxTotalTokens && usage.totalTokens > limits.workerMaxTotalTokens) {
-    warnings.push(
-      `成本超标警告：本包 totalTokens=${usage.totalTokens} 已超过 ${limits.workerMaxTotalTokens}，结构偏大需复盘拆包`
-    );
-  }
-
-  if (rawStatus !== 'succeeded') {
-    cooldown.packages = cooldown.packages || {};
-    cooldown.packages[pkgKey] = {
-      failedAt: Date.now(),
-      status: rawStatus,
-    };
-    if (isRateLimited) {
-      cooldown.minimaxRateLimitedUntil = Date.now() + cooldownMs;
-    }
-    saveCooldownState(cooldown);
-  }
-
-  const settled = appendEvent({
-    kind: 'dispatch.settled',
-    role,
-    planId,
-    pkgId,
-    pool: route.pool,
-    backend: 'mcode-exec',
-    model: parsed?.model?.modelId || route.model,
-    sessionId: parsed?.sessionId || null,
-    status: isRateLimited && rawStatus !== 'succeeded' ? 'rate_limited' : rawStatus,
-    exitCode: proc.status,
-    durationMs: parsed?.durationMs || null,
-    usage,
-    usageIncomplete: parsed?.usageIncomplete ?? !usage,
-    worktree: worktreeInfo?.worktreePath || null,
-    skillsUsed,
-    warnings,
-  });
-
-  return {
-    ok: rawStatus === 'succeeded',
-    status: settled.status,
-    sessionId: parsed?.sessionId || null,
-    output: parsed?.output ?? (proc.stdout || '').trim(),
-    stderr: proc.status === 0 ? '' : (proc.stderr || '').trim(),
-    usage,
-    durationMs: parsed?.durationMs || null,
+    recommendedModel: route.model,
+    subagentTier: route.subagentTier,
+    fallbackTriggered: Boolean(route.fallbackTriggered),
     worktree: worktreeInfo,
-    warnings,
-    fallbackRecommended:
-      isRateLimited && rawStatus !== 'succeeded'
-        ? {
-            pool: 'gemini_pro',
-            model: team.roles?.[role]?.fallback?.model || 'gemini-4-hydrogen-medium',
-            reason: 'MiniMax 触发限流或超时，建议对剩余子包混用 Gemini 4 Hydrogen',
-          }
-        : null,
+    reason: route.reason,
+    limits: {
+      maxSteps: limits.workerMaxSteps || 100,
+      softContextTokens: limits.workerSoftContextTokens || 180000,
+      hardContextTokens: limits.workerHardContextTokens || 512000,
+    },
+    ownership: briefOwnership,
+    promptText,
+    skillsUsed,
+  };
+
+  if (!opts.dryRun) {
+    appendEvent({
+      kind: route.fallbackTriggered
+        ? 'dispatch.fallback_routed'
+        : route.backend.startsWith('cli:')
+          ? 'dispatch.routed_cli'
+          : 'dispatch.routed_native',
+      role,
+      planId,
+      pkgId,
+      pool: route.pool,
+      backend: route.backend,
+      model: route.model,
+      status: route.fallbackTriggered ? 'warning' : 'routed',
+      worktree: worktreeInfo?.worktreePath || null,
+      skillsUsed,
+      reason: route.reason,
+    });
+  }
+
+  return decisionPayload;
+}
+
+export async function dispatchAndExecute(opts) {
+  const decision = dispatchWorker(opts);
+  if (!decision.ok || decision.dryRun) {
+    return decision;
+  }
+  if (!String(decision.route?.backend || '').startsWith('cli:')) {
+    return decision;
+  }
+  const workDir = decision.worktree?.worktreePath || opts.cwd || opts.repo || process.cwd();
+  const runRes = await runNativeCliAgent({
+    role: decision.role,
+    pool: decision.route.pool,
+    model: decision.route.model,
+    cliAdapter: decision.route.cliAdapter,
+    cliBin: decision.route.cliBin,
+    advisorModel: decision.route.advisorModel,
+    effort: decision.route.effort,
+    extraArgs: decision.route.extraArgs,
+    prompt: decision.promptText,
+    cwd: workDir,
+    planId: decision.planId,
+    pkgId: decision.pkgId,
+    skillsUsed: decision.skillsUsed || [],
+    maxSteps: opts.maxSteps ? Number(opts.maxSteps) : undefined,
+    timeoutSeconds: opts.timeoutSeconds ? Number(opts.timeoutSeconds) : 600,
+    onQuotaFailure: (info) => handlePoolRuntimeFailure(info),
+  });
+  return {
+    ...decision,
+    executed: true,
+    ok: runRes.ok,
+    fallbackRequired: Boolean(runRes.fallbackRequired),
+    fallbackRoute: runRes.fallbackRoute || null,
+    execution: runRes,
   };
 }
 
@@ -392,9 +332,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         .map((s) => s.trim())
         .filter(Boolean)
     : [];
-  const res = dispatchWorker({
+  const opts = {
     role: args.role || 'worker',
-    backend: args.backend || 'auto',
     plan: args.plan,
     pkg: args.pkg,
     repo: args.repo,
@@ -402,15 +341,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     brief: args.brief,
     prompt: args.prompt,
     worktree: Boolean(args.worktree),
-    needsNativeBrowser: Boolean(args.needsNativeBrowser),
-    maxSteps: args.maxSteps,
-    timeout: args.timeout,
-    mode: args.mode,
-    permission: args.permission,
     retryAck: Boolean(args.retryAck),
     dryRun: Boolean(args.dryRun),
+    maxSteps: args.maxSteps ? Number(args.maxSteps) : undefined,
     skills,
-  });
-  console.log(JSON.stringify(res, null, 2));
+  };
+  const res = args.execute ? await dispatchAndExecute(opts) : dispatchWorker(opts);
+  const { promptText: _omitPrompt, ...printable } = res;
+  console.log(JSON.stringify(printable, null, 2));
   process.exit(res.ok ? 0 : 1);
 }

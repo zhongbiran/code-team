@@ -109,8 +109,24 @@ export function handleHookPayload(payload) {
   }
 
   if (event === 'PostToolUse') {
-    // Lightweight telemetry check on transcript size (never blocks)
+    // Lightweight telemetry check on transcript size and native subagent completions (never blocks)
     try {
+      const toolName = payload?.toolCall?.name || '';
+      const args = payload?.toolCall?.args || {};
+      if (toolName === 'invoke_subagent' || toolName === 'swarm') {
+        const isError = Boolean(payload?.toolResult?.isError || payload?.error);
+        const role = args.TypeName || args.name || (toolName === 'swarm' ? 'swarm' : null);
+        appendEvent({
+          kind: 'native.tool_completed',
+          tool: toolName,
+          role,
+          pool: 'antigravity_native',
+          model: args.Model || null,
+          status: isError ? 'failed' : 'ok',
+          conversationId: payload?.conversationId || null,
+        });
+      }
+
       const transcriptPath = payload?.transcriptPath;
       if (transcriptPath && fs.existsSync(transcriptPath)) {
         const stat = fs.statSync(transcriptPath);

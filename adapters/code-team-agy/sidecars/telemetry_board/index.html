@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Code Team 看板</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #171a23;
+      --surface-2: #1f2430;
+      --border: #2a3040;
+      --text: #e6eaf2;
+      --muted: #8b95a7;
+      --accent: #5b8cff;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --surface-2: #f0f3f8;
+        --border: #dfe4ee;
+        --text: #161b26;
+        --muted: #5e6a81;
+        --accent: #3b6ef5;
+        --ok: #059669;
+        --warn: #d97706;
+        --err: #dc2626;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .title {
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--border); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.warn { color: var(--warn); border-color: rgba(251,191,36,.35); }
+    .badge.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
+    .badge.err { color: var(--err); border-color: rgba(248,113,113,.35); }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    select, button, input, textarea {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.danger { color: var(--err); border-color: rgba(248,113,113,.35); }
+    button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    input, textarea { width: 100%; padding: 6px 8px; }
+    textarea { resize: vertical; min-height: 64px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+    .hidden { display: none !important; }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 11px 12px;
+      margin-bottom: 12px;
+    }
+    .grid-kpi .card { margin-bottom: 0; }
+    .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-value { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    h2 {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 0 10px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 6px 6px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--muted); font-weight: 500; font-size: 11px; }
+    tr:last-child td { border-bottom: none; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+    .bar-label {
+      width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+    }
+    .bar-track {
+      flex: 1;
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 4px;
+    }
+    .bar-val { width: 32px; text-align: right; font-size: 11px; color: var(--muted); }
+    .chart-wrap { width: 100%; overflow-x: auto; }
+    .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+    .event-item {
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .event-item:last-child { border-bottom: none; }
+    .event-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .event-meta { color: var(--muted); font-size: 11px; word-break: break-all; }
+    .c-ok { color: var(--ok); }
+    .c-err { color: var(--err); }
+    .c-warn { color: var(--warn); }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .pool-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+    }
+    .pool-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .model-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .status-msg {
+      font-size: 12px;
+      margin-top: 8px;
+      min-height: 18px;
+    }
+    .role-select { width: 100%; max-width: 210px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <span>Code Team 看板</span>
+      <span id="statusBadge" class="badge">加载中</span>
+    </div>
+    <div class="controls" id="telemetryControls">
+      <select id="daysSelect" title="时间范围">
+        <option value="7">近 7 天</option>
+        <option value="30" selected>近 30 天</option>
+        <option value="0">全部时间</option>
+      </select>
+      <button id="refreshBtn" type="button">刷新</button>
+      <button id="autoBtn" type="button" class="active">自动刷新: 开</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button type="button" class="tab-btn active" data-tab="telemetry">监控看板</button>
+    <button type="button" class="tab-btn" data-tab="config">模型与池配置</button>
+  </div>
+
+  <!-- Tab 1: Telemetry -->
+  <section id="tab-telemetry">
+    <div class="grid-kpi" id="kpiGrid"></div>
+
+    <div class="card">
+      <h2><span>每日调用与拦截趋势</span><span class="badge" id="trendMeta"></span></h2>
+      <div class="chart-wrap" id="trendChart"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>配额池与执行统计</span></h2>
+      <div id="poolTable"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>角色分布</span></h2>
+      <div id="roleTable"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>硬闸门拦截热点（修复与规则调优）</span></h2>
+      <div id="gateList"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>领域 Skill 激活频次</span></h2>
+      <div id="skillsBars"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>问题与教训台账</span></h2>
+      <div id="lessonsList"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>最近事件流</span>
+        <select id="eventFilter">
+          <option value="all">全部事件</option>
+          <option value="issues">仅异常 / 拦截</option>
+        </select>
+      </h2>
+      <div id="eventsList"></div>
+    </div>
+  </section>
+
+  <!-- Tab 2: Model & Pool Config -->
+  <section id="tab-config" class="hidden">
+    <div class="card">
+      <h2>
+        <span>角色模型配置</span>
+        <span id="configModeBadge" class="badge">默认 Gemini 池</span>
+      </h2>
+      <div class="event-meta" style="margin-bottom:10px;">
+        默认仅内置 Gemini 4 配额池；所有角色的模型变更仅通过此处 UI 落盘生效。
+      </div>
+      <div id="roleConfigTable"></div>
+      <div class="controls" style="margin-top:10px;">
+        <button id="saveConfigBtn" type="button" class="primary">保存配置</button>
+        <button id="resetConfigBtn" type="button">恢复默认 Gemini 池</button>
+      </div>
+      <div id="configStatusMsg" class="status-msg"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>配额池与模型管理</span></h2>
+      <div id="poolsList"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span id="poolFormTitle">新增自定义配额池</span>
+        <button id="fillMinimaxPresetBtn" type="button">一键填充 MiniMax池 (mcode)</button>
+      </h2>
+      <div class="event-meta" style="margin-bottom:8px;">
+        Code Team 只负责池规划与角色调度，不保存第三方 API Key / URL；执行直接调用本机已登录的原生 CLI（发挥其完整工具链与上下文能力）。
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="poolIdInput">池 ID（小写字母/数字/_/-）</label>
+          <input id="poolIdInput" type="text" placeholder="例如: minimax 或 claude_code" />
+        </div>
+        <div class="field">
+          <label for="poolLabelInput">显示名称</label>
+          <input id="poolLabelInput" type="text" placeholder="例如: MiniMax池" />
+        </div>
+      </div>
+
+      <div id="thirdPartyFields">
+        <div class="form-grid">
+          <div class="field">
+            <label for="poolCliAdapterSelect">原生 CLI 适配器</label>
+            <select id="poolCliAdapterSelect" style="width:100%;">
+              <option value="mcode" selected>MiniMax Code (mcode)</option>
+              <option value="claude">Claude Code (claude)</option>
+              <option value="codex">OpenAI Codex (codex)</option>
+              <option value="pi">Pi Coding Agent (pi)</option>
+              <option value="custom">自定义 CLI 命令</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="poolCliBinInput">CLI 路径/命令（留空自动探测）</label>
+            <input id="poolCliBinInput" type="text" placeholder="例如: mcode 或 ~/.minimax-code/bin/mcode" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="poolFallbackSelect">额度用尽自动回退池（保持 Loop 不停）</label>
+            <select id="poolFallbackSelect" style="width:100%;">
+              <option value="gemini_pro" selected>Gemini 4 默认配额池 (gemini_pro)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="poolCooldownInput">额度耗尽熔断冷却（秒）</label>
+            <input id="poolCooldownInput" type="number" min="30" max="86400" value="600" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="poolAdvisorModelInput">原生顾问模型 (--advisor，Worker 遇难点自动请教)</label>
+            <input id="poolAdvisorModelInput" type="text" placeholder="例如: minimax/MiniMax-m4（留空则不挂载）" />
+          </div>
+          <div class="field">
+            <label for="poolEffortSelect">Worker 推理强度 (--effort)</label>
+            <select id="poolEffortSelect" style="width:100%;">
+              <option value="low" selected>low（推荐，极速低耗）</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="poolExtraArgsInput">附加 CLI 参数（可选）</label>
+          <input id="poolExtraArgsInput" type="text" placeholder="custom 模式支持 {model} {cwd} {prompt}" />
+        </div>
+      </div>
+
+      <div class="field" style="margin-bottom:8px;">
+        <label for="poolModelsInput">模型列表（每行一个，对应原生 CLI 的 --model 值）</label>
+        <textarea id="poolModelsInput" placeholder="minimax/MiniMax-M4&#10;minimax/MiniMax-M3.1-Flash"></textarea>
+      </div>
+      <div class="controls">
+        <button id="savePoolBtn" type="button" class="primary">添加 / 更新配额池并保存</button>
+        <button id="testFormPoolBtn" type="button">检测 CLI</button>
+        <button id="cancelPoolEditBtn" type="button" class="hidden">取消编辑</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="dataDirFooter" class="event-meta" style="margin-top:6px;text-align:right;"></div>
+
+  <script>
+    const apiFetch = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+
+    const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+    const fmtMs = (ms) => {
+      if (!ms) return '-';
+      if (ms < 1000) return `${ms}ms`;
+      return `${(ms / 1000).toFixed(1)}s`;
+    };
+
+    let autoRefresh = true;
+    let timer = null;
+    let lastData = null;
+    let configState = null;
+    let draftPools = {};
+    let draftRoles = {};
+    let editingPoolId = null;
+
+    function setConfigStatus(msg, cls = '') {
+      const el = document.getElementById('configStatusMsg');
+      el.textContent = msg;
+      el.className = `status-msg ${cls}`;
+    }
+
+    function renderTrend(byDay) {
+      const el = document.getElementById('trendChart');
+      const meta = document.getElementById('trendMeta');
+      if (!byDay || !byDay.length) {
+        meta.textContent = '0 天';
+        el.innerHTML = '<div class="empty">暂无趋势数据</div>';
+        return;
+      }
+      const slice = byDay.slice(-14);
+      meta.textContent = `最近 ${slice.length} 天`;
+      const maxVal = Math.max(1, ...slice.map((d) => d.total));
+      const barW = 22;
+      const gap = 8;
+      const h = 110;
+      const w = Math.max(280, slice.length * (barW + gap) + 12);
+
+      const bars = slice.map((d, i) => {
+        const x = 6 + i * (barW + gap);
+        const totalH = Math.max(2, Math.round((d.total / maxVal) * (h - 24)));
+        const failH = Math.round(((d.failed + d.gateBlocked) / maxVal) * (h - 24));
+        const okH = Math.max(0, totalH - failH);
+        const yTotal = h - 18 - totalH;
+        const yFail = h - 18 - failH;
+        const label = d.date.slice(5);
+        return `
+          <g>
+            <title>${esc(d.date)}: 总计 ${d.total}, 成功 ${d.succeeded}, 失败 ${d.failed}, 拦截 ${d.gateBlocked}</title>
+            <rect x="${x}" y="${yTotal}" width="${barW}" height="${okH}" rx="3" fill="var(--accent)" opacity="0.88" />
+            ${failH > 0 ? `<rect x="${x}" y="${yFail}" width="${barW}" height="${failH}" rx="3" fill="var(--err)" opacity="0.9" />` : ''}
+            <text x="${x + barW / 2}" y="${h - 4}" text-anchor="middle" font-size="9" fill="var(--muted)">${esc(label)}</text>
+          </g>
+        `;
+      }).join('');
+
+      el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${bars}</svg>`;
+    }
+
+    function renderEvents(events) {
+      const filter = document.getElementById('eventFilter').value;
+      const list = (events || []).filter((ev) => {
+        if (filter !== 'issues') return true;
+        return ev.kind === 'gate.blocked' || ev.kind === 'telemetry.step_threshold' ||
+          ev.status === 'failed' || ev.status === 'rate_limited' || ev.status === 'timeout';
+      });
+      const el = document.getElementById('eventsList');
+      if (!list.length) {
+        el.innerHTML = '<div class="empty">暂无匹配事件</div>';
+        return;
+      }
+      el.innerHTML = list.slice(0, 30).map((ev) => {
+        const st = ev.status || '';
+        const cls = st === 'succeeded' || st === 'ok' ? 'c-ok'
+          : (st === 'denied' || st === 'failed' || st === 'rate_limited' || st === 'timeout' ? 'c-err'
+          : (st === 'warning' ? 'c-warn' : ''));
+        const ts = ev.ts ? ev.ts.replace('T', ' ').slice(0, 19) : '';
+        const detail = [
+          ev.pool ? `pool=${ev.pool}` : '',
+          ev.role ? `role=${ev.role}` : '',
+          ev.model ? `model=${ev.model}` : '',
+          ev.usage?.totalTokens ? `tokens=${fmtNum(ev.usage.totalTokens)}` : '',
+          ev.durationMs ? `耗时=${fmtMs(ev.durationMs)}` : '',
+          ev.reason || ev.note || ''
+        ].filter(Boolean).join(' · ');
+        return `
+          <div class="event-item">
+            <div class="event-top">
+              <span class="mono">${esc(ev.kind || 'event')}</span>
+              <span class="badge ${cls}">${esc(st || '-')}</span>
+            </div>
+            <div class="event-meta">${esc(ts)}${detail ? ' · ' + esc(detail) : ''}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderTelemetry(data) {
+      lastData = data;
+      const o = data.overview || {};
+
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = `事件 ${fmtNum(o.totalEvents)}`;
+      badge.className = 'badge ok';
+
+      const sr = o.successRate === null || o.successRate === undefined ? '-' : `${o.successRate}%`;
+      const cr = o.cacheHitRate === null || o.cacheHitRate === undefined ? '-' : `${o.cacheHitRate}%`;
+      document.getElementById('kpiGrid').innerHTML = `
+        <div class="card">
+          <div class="kpi-label">总调度次数</div>
+          <div class="kpi-value">${fmtNum(o.dispatches)}</div>
+          <div class="kpi-sub">计划 ${fmtNum(o.plansCount)} · Brief ${fmtNum(o.briefsCount)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">任务成功率</div>
+          <div class="kpi-value ${o.failed > 0 ? 'c-warn' : 'c-ok'}">${esc(sr)}</div>
+          <div class="kpi-sub">成功 ${fmtNum(o.succeeded)} · 失败 ${fmtNum(o.failed)}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Token 消耗</div>
+          <div class="kpi-value">${fmtNum(o.totalTokens)}</div>
+          <div class="kpi-sub">缓存命中 ${esc(cr)} · 均耗时 ${esc(fmtMs(o.avgDurationMs))}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">硬闸门拦截</div>
+          <div class="kpi-value ${o.gateBlocked > 0 ? 'c-err' : ''}">${fmtNum(o.gateBlocked)}</div>
+          <div class="kpi-sub">步数阈值告警 ${fmtNum(o.stepWarnings)}</div>
+        </div>
+      `;
+
+      renderTrend(data.byDay);
+
+      const pools = Object.entries(data.byPool || {});
+      document.getElementById('poolTable').innerHTML = pools.length ? `
+        <table>
+          <thead><tr><th>配额池</th><th class="num">次数</th><th class="num">成功/失败</th><th class="num">Tokens</th><th class="num">均耗时</th></tr></thead>
+          <tbody>
+            ${pools.map(([name, p]) => `
+              <tr>
+                <td class="mono">${esc(name)}</td>
+                <td class="num">${fmtNum(p.count)}</td>
+                <td class="num"><span class="c-ok">${p.succeeded}</span> / <span class="${p.failed ? 'c-err' : ''}">${p.failed}</span></td>
+                <td class="num">${fmtNum(p.totalTokens)}</td>
+                <td class="num">${esc(fmtMs(p.avgDurationMs))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>` : '<div class="empty">暂无配额池统计</div>';
+
+      const roles = Object.entries(data.byRole || {});
+      document.getElementById('roleTable').innerHTML = roles.length ? `
+        <table>
+          <thead><tr><th>角色</th><th class="num">次数</th><th class="num">成功/失败</th><th class="num">Tokens</th></tr></thead>
+          <tbody>
+            ${roles.map(([name, r]) => `
+              <tr>
+                <td class="mono">${esc(name)}</td>
+                <td class="num">${fmtNum(r.count)}</td>
+                <td class="num"><span class="c-ok">${r.succeeded}</span> / <span class="${r.failed ? 'c-err' : ''}">${r.failed}</span></td>
+                <td class="num">${fmtNum(r.totalTokens)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>` : '<div class="empty">暂无角色统计</div>';
+
+      const gates = data.gateBlocks || [];
+      document.getElementById('gateList').innerHTML = gates.length ? `
+        <table>
+          <thead><tr><th>闸门</th><th>拦截原因</th><th class="num">次数</th></tr></thead>
+          <tbody>
+            ${gates.slice(0, 12).map((g) => `
+              <tr>
+                <td class="mono">${esc(g.gate)}</td>
+                <td>${esc(g.reason)}</td>
+                <td class="num c-err">${fmtNum(g.count)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>` : '<div class="empty">近期无硬闸门拦截记录</div>';
+
+      const skills = data.skillsUsed || [];
+      const maxSkill = Math.max(1, ...skills.map((s) => s.count));
+      document.getElementById('skillsBars').innerHTML = skills.length
+        ? skills.slice(0, 12).map((s) => `
+            <div class="bar-row">
+              <div class="bar-label" title="${esc(s.name)}">${esc(s.name)}</div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((s.count / maxSkill) * 100)}%"></div></div>
+              <div class="bar-val">${s.count}</div>
+            </div>
+          `).join('')
+        : '<div class="empty">暂无 Skill 激活记录</div>';
+
+      const lessons = data.lessons || [];
+      document.getElementById('lessonsList').innerHTML = lessons.length
+        ? lessons.map((l) => `
+            <div class="event-item">
+              <div class="event-top">
+                <span>${esc(l.title)}</span>
+                <span class="badge ${l.readyToPromote ? 'warn' : ''}">${l.readyToPromote ? '建议升级硬检查' : `出现 ${l.count || 1} 次`}</span>
+              </div>
+              <div class="event-meta">分类: ${esc(l.category || 'workflow')} · 最近: ${esc((l.lastSeen || '').slice(0, 10))}</div>
+            </div>
+          `).join('')
+        : '<div class="empty">暂无问题台账记录</div>';
+
+      renderEvents(data.recentEvents);
+      const footer = document.getElementById('dataDirFooter');
+      if (footer && data.dataDir) {
+        footer.textContent = `数据源: ${data.dataDir}`;
+      }
+    }
+
+    function renderConfigUI() {
+      if (!configState) return;
+      const modeBadge = document.getElementById('configModeBadge');
+      modeBadge.textContent = configState.hasOverride ? '已启用 UI 自定义配置' : '默认纯 Gemini 池';
+      modeBadge.className = configState.hasOverride ? 'badge warn' : 'badge ok';
+
+      const poolEntries = Object.entries(draftPools);
+      const roleOrder = Object.keys(configState.defaultConfig?.roles || {});
+
+      document.getElementById('roleConfigTable').innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>角色</th>
+              <th>配额池</th>
+              <th>模型</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${roleOrder.map((roleId) => {
+              const roleMeta = configState.activeConfig.roles[roleId] || {};
+              const current = draftRoles[roleId] || { pool: 'gemini_pro', model: '' };
+              const models = draftPools[current.pool]?.models || [];
+              return `
+                <tr>
+                  <td>
+                    <div>${esc(roleMeta.label || roleId)}</div>
+                    <div class="event-meta mono">${esc(roleId)}</div>
+                  </td>
+                  <td>
+                    <select class="role-select" data-role-pool="${esc(roleId)}">
+                      ${poolEntries.map(([pid, pdef]) => `
+                        <option value="${esc(pid)}" ${pid === current.pool ? 'selected' : ''}>${esc(pdef.label || pid)}</option>
+                      `).join('')}
+                    </select>
+                  </td>
+                  <td>
+                    <select class="role-select" data-role-model="${esc(roleId)}">
+                      ${models.map((m) => `
+                        <option value="${esc(m)}" ${m === current.model ? 'selected' : ''}>${esc(m)}</option>
+                      `).join('')}
+                    </select>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+
+      document.querySelectorAll('[data-role-pool]').forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          const roleId = e.target.getAttribute('data-role-pool');
+          const nextPool = e.target.value;
+          const nextModels = draftPools[nextPool]?.models || [];
+          draftRoles[roleId] = { pool: nextPool, model: nextModels[0] || '' };
+          renderConfigUI();
+          setConfigStatus('有未保存修改，请点击「保存配置」', 'c-warn');
+        });
+      });
+
+      document.querySelectorAll('[data-role-model]').forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          const roleId = e.target.getAttribute('data-role-model');
+          draftRoles[roleId] = { ...draftRoles[roleId], model: e.target.value };
+          setConfigStatus('有未保存修改，请点击「保存配置」', 'c-warn');
+        });
+      });
+
+      const healthMap = configState.poolHealth || {};
+      document.getElementById('poolsList').innerHTML = poolEntries.map(([pid, pdef]) => {
+        const isBuiltin = pid === 'gemini_pro';
+        const h = healthMap[pid];
+        const healthBadge = isBuiltin
+          ? '<span class="badge ok" style="margin-left:6px;">内置默认</span>'
+          : h?.exhausted
+            ? `<span class="badge err" style="margin-left:6px;">额度熔断 · 已切回 ${esc(h.fallbackPool || 'gemini_pro')} (${h.remainSeconds ?? '?'}s)</span>`
+            : `<span class="badge ok" style="margin-left:6px;">原生 CLI · ${esc(pdef.cliAdapter || 'mcode')}</span>`;
+        const endpointMeta = isBuiltin
+          ? ''
+          : `<div class="event-meta mono" style="margin-bottom:6px;">
+              CLI: ${esc(pdef.cliAdapter || 'mcode')}${pdef.cliBin ? ` (${esc(pdef.cliBin)})` : ' (自动探测)'}${pdef.extraArgs ? ` · 参数: ${esc(pdef.extraArgs)}` : ''} · 回退: ${esc(pdef.fallbackPool || 'gemini_pro')} (${esc(pdef.cooldownSeconds || 600)}s)
+            </div>`;
+        return `
+          <div class="pool-card">
+            <div class="pool-head">
+              <div>
+                <strong>${esc(pdef.label || pid)}</strong>
+                <span class="mono" style="margin-left:6px;color:var(--muted)">${esc(pid)}</span>
+                ${healthBadge}
+              </div>
+              <div class="controls">
+                ${isBuiltin ? '' : `<button type="button" data-test-pool="${esc(pid)}">检测 CLI</button>`}
+                ${h?.exhausted ? `<button type="button" data-reset-health="${esc(pid)}">恢复池</button>` : ''}
+                <button type="button" data-edit-pool="${esc(pid)}">编辑</button>
+                ${isBuiltin ? '' : `<button type="button" class="danger" data-delete-pool="${esc(pid)}">删除</button>`}
+              </div>
+            </div>
+            ${endpointMeta}
+            <div class="model-chips">
+              ${(pdef.models || []).map((m) => `<span class="chip">${esc(m)}</span>`).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('[data-test-pool]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.getAttribute('data-test-pool');
+          const pdef = draftPools[pid];
+          if (!pdef) return;
+          setConfigStatus(`正在检测 ${pdef.label || pid} 原生 CLI...`, 'c-warn');
+          try {
+            const res = await apiFetch('/api/pool/test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                poolId: pid,
+                cliAdapter: pdef.cliAdapter || 'mcode',
+                cliBin: pdef.cliBin || '',
+              }),
+            });
+            const data = await res.json();
+            if (data.ok) {
+              setConfigStatus(`CLI 就绪：${data.bin} (${data.version}, ${data.latencyMs}ms)`, 'c-ok');
+            } else {
+              setConfigStatus(`CLI 不可用：${data.error || '未知错误'}`, 'c-err');
+            }
+          } catch (err) {
+            setConfigStatus(`检测请求异常：${err.message}`, 'c-err');
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-reset-health]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.getAttribute('data-reset-health');
+          try {
+            await apiFetch('/api/pool/health/reset', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ poolId: pid }),
+            });
+            await loadConfig();
+            setConfigStatus(`已恢复配额池 ${pid} 为正常状态`, 'c-ok');
+          } catch (err) {
+            setConfigStatus(`恢复失败：${err.message}`, 'c-err');
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-edit-pool]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-edit-pool');
+          const pdef = draftPools[pid];
+          if (!pdef) return;
+          editingPoolId = pid;
+          const isBuiltin = pid === 'gemini_pro';
+          document.getElementById('poolFormTitle').textContent = `编辑配额池：${pid}`;
+          const idInput = document.getElementById('poolIdInput');
+          idInput.value = pid;
+          idInput.disabled = true;
+          document.getElementById('poolLabelInput').value = pdef.label || pid;
+          document.getElementById('poolModelsInput').value = (pdef.models || []).join('\n');
+          document.getElementById('thirdPartyFields').classList.toggle('hidden', isBuiltin);
+          if (!isBuiltin) {
+            document.getElementById('poolCliAdapterSelect').value = pdef.cliAdapter || 'mcode';
+            document.getElementById('poolCliBinInput').value = pdef.cliBin || '';
+            document.getElementById('poolAdvisorModelInput').value = pdef.advisorModel || '';
+            document.getElementById('poolEffortSelect').value = pdef.effort || 'low';
+            document.getElementById('poolExtraArgsInput').value = pdef.extraArgs || '';
+            document.getElementById('poolFallbackSelect').value = pdef.fallbackPool || 'gemini_pro';
+            document.getElementById('poolCooldownInput').value = String(pdef.cooldownSeconds || 600);
+          }
+          document.getElementById('cancelPoolEditBtn').classList.remove('hidden');
+        });
+      });
+
+      document.querySelectorAll('[data-delete-pool]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.getAttribute('data-delete-pool');
+          if (!pid || pid === 'gemini_pro') return;
+          delete draftPools[pid];
+          // Reassign any role pointing to deleted pool back to default Gemini model
+          for (const [roleId, r] of Object.entries(draftRoles)) {
+            if (r.pool === pid) {
+              const defRole = configState.defaultConfig.roles[roleId];
+              draftRoles[roleId] = {
+                pool: defRole.pool,
+                model: draftPools[defRole.pool]?.models.includes(defRole.model)
+                  ? defRole.model
+                  : draftPools.gemini_pro.models[0],
+              };
+            }
+          }
+          await persistConfig(`已删除配额池 ${pid} 并保存`);
+        });
+      });
+    }
+
+    function clearPoolForm() {
+      editingPoolId = null;
+      document.getElementById('poolFormTitle').textContent = '新增自定义配额池';
+      const idInput = document.getElementById('poolIdInput');
+      idInput.value = '';
+      idInput.disabled = false;
+      document.getElementById('poolLabelInput').value = '';
+      document.getElementById('poolCliAdapterSelect').value = 'mcode';
+      document.getElementById('poolCliBinInput').value = '';
+      document.getElementById('poolAdvisorModelInput').value = '';
+      document.getElementById('poolEffortSelect').value = 'low';
+      document.getElementById('poolExtraArgsInput').value = '';
+      document.getElementById('poolFallbackSelect').value = 'gemini_pro';
+      document.getElementById('poolCooldownInput').value = '600';
+      document.getElementById('poolModelsInput').value = '';
+      document.getElementById('thirdPartyFields').classList.remove('hidden');
+      document.getElementById('cancelPoolEditBtn').classList.add('hidden');
+    }
+
+    async function persistConfig(successText = '配置已保存') {
+      try {
+        const res = await apiFetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pools: draftPools, roles: draftRoles }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          setConfigStatus(`保存失败: ${(data.errors || []).join('；')}`, 'c-err');
+          return false;
+        }
+        await loadConfig();
+        setConfigStatus(successText, 'c-ok');
+        return true;
+      } catch (err) {
+        setConfigStatus(`保存请求失败: ${err.message}`, 'c-err');
+        return false;
+      }
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await apiFetch('/api/config', { method: 'GET' });
+        configState = await res.json();
+        draftPools = structuredClone(configState.activeConfig?.pools || {});
+        draftRoles = {};
+        for (const [roleId, roleDef] of Object.entries(configState.activeConfig?.roles || {})) {
+          draftRoles[roleId] = { pool: roleDef.pool, model: roleDef.model };
+        }
+        renderConfigUI();
+      } catch (err) {
+        setConfigStatus(`加载配置失败: ${err.message}`, 'c-err');
+      }
+    }
+
+    async function loadTelemetry() {
+      const days = document.getElementById('daysSelect').value;
+      try {
+        const res = await apiFetch(`/api/telemetry?days=${encodeURIComponent(days)}`, { method: 'GET' });
+        const data = await res.json();
+        renderTelemetry(data);
+      } catch (err) {
+        document.getElementById('statusBadge').textContent = '加载失败';
+        document.getElementById('statusBadge').className = 'badge err';
+      }
+    }
+
+    function resetTimer() {
+      if (timer) clearInterval(timer);
+      if (autoRefresh) timer = setInterval(loadTelemetry, 15000);
+    }
+
+    // Tab switching
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.getElementById('tab-telemetry').classList.toggle('hidden', target !== 'telemetry');
+        document.getElementById('tab-config').classList.toggle('hidden', target !== 'config');
+        document.getElementById('telemetryControls').classList.toggle('hidden', target !== 'telemetry');
+        if (target === 'config') loadConfig();
+      });
+    });
+
+    document.getElementById('daysSelect').addEventListener('change', loadTelemetry);
+    document.getElementById('refreshBtn').addEventListener('click', loadTelemetry);
+    document.getElementById('eventFilter').addEventListener('change', () => {
+      if (lastData) renderEvents(lastData.recentEvents);
+    });
+    document.getElementById('autoBtn').addEventListener('click', (e) => {
+      autoRefresh = !autoRefresh;
+      e.target.textContent = autoRefresh ? '自动刷新: 开' : '自动刷新: 关';
+      e.target.classList.toggle('active', autoRefresh);
+      resetTimer();
+    });
+
+    document.getElementById('saveConfigBtn').addEventListener('click', () => persistConfig('角色模型配置已保存'));
+
+    document.getElementById('resetConfigBtn').addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/api/config/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await res.json();
+        if (data.ok) {
+          clearPoolForm();
+          await loadConfig();
+          setConfigStatus('已恢复默认纯 Gemini 池配置', 'c-ok');
+        }
+      } catch (err) {
+        setConfigStatus(`重置失败: ${err.message}`, 'c-err');
+      }
+    });
+
+    document.getElementById('fillMinimaxPresetBtn').addEventListener('click', () => {
+      clearPoolForm();
+      document.getElementById('poolIdInput').value = 'minimax';
+      document.getElementById('poolLabelInput').value = 'MiniMax池';
+      document.getElementById('poolCliAdapterSelect').value = 'mcode';
+      document.getElementById('poolCliBinInput').value = '';
+      document.getElementById('poolAdvisorModelInput').value = 'minimax/MiniMax-m4';
+      document.getElementById('poolEffortSelect').value = 'low';
+      document.getElementById('poolFallbackSelect').value = 'gemini_pro';
+      document.getElementById('poolCooldownInput').value = '600';
+      document.getElementById('poolModelsInput').value = 'minimax/MiniMax-M4\nminimax/MiniMax-M3.1-Flash';
+      setConfigStatus('已填充 MiniMax池 (mcode + M4 原生顾问 + low effort)，可点「检测 CLI」后保存', 'c-warn');
+    });
+
+    document.getElementById('testFormPoolBtn').addEventListener('click', async () => {
+      const poolId = document.getElementById('poolIdInput').value.trim();
+      const cliAdapter = document.getElementById('poolCliAdapterSelect').value;
+      const cliBin = document.getElementById('poolCliBinInput').value.trim();
+      setConfigStatus('正在检测原生 CLI...', 'c-warn');
+      try {
+        const res = await apiFetch('/api/pool/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ poolId, cliAdapter, cliBin }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          setConfigStatus(`CLI 就绪：${data.bin} (${data.version}, ${data.latencyMs}ms)`, 'c-ok');
+        } else {
+          setConfigStatus(`CLI 不可用：${data.error || '未知错误'}`, 'c-err');
+        }
+      } catch (err) {
+        setConfigStatus(`检测请求异常：${err.message}`, 'c-err');
+      }
+    });
+
+    document.getElementById('savePoolBtn').addEventListener('click', async () => {
+      const poolId = document.getElementById('poolIdInput').value.trim();
+      const label = document.getElementById('poolLabelInput').value.trim() || poolId;
+      const models = document.getElementById('poolModelsInput').value
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!poolId) {
+        setConfigStatus('请填写池 ID', 'c-err');
+        return;
+      }
+      if (!models.length) {
+        setConfigStatus('请至少填写 1 个模型名称', 'c-err');
+        return;
+      }
+      if (poolId === 'gemini_pro') {
+        draftPools[poolId] = { label, builtin: true, models: [...new Set(models)] };
+      } else {
+        const cliAdapter = document.getElementById('poolCliAdapterSelect').value || 'mcode';
+        const cliBin = document.getElementById('poolCliBinInput').value.trim();
+        const advisorModel = document.getElementById('poolAdvisorModelInput').value.trim();
+        const effort = document.getElementById('poolEffortSelect').value || 'low';
+        const extraArgs = document.getElementById('poolExtraArgsInput').value.trim();
+        const fallbackPool = document.getElementById('poolFallbackSelect').value || 'gemini_pro';
+        const cooldownSeconds = Number(document.getElementById('poolCooldownInput').value) || 600;
+        if (cliAdapter === 'custom' && !cliBin) {
+          setConfigStatus('自定义 CLI 配额池必须填写 CLI 可执行路径/命令', 'c-err');
+          return;
+        }
+        draftPools[poolId] = {
+          label,
+          builtin: false,
+          cliAdapter,
+          cliBin,
+          advisorModel,
+          effort,
+          extraArgs,
+          fallbackPool,
+          cooldownSeconds,
+          models: [...new Set(models)],
+        };
+      }
+      // Ensure any role in this pool still points to a valid model
+      for (const [roleId, r] of Object.entries(draftRoles)) {
+        if (r.pool === poolId && !draftPools[poolId].models.includes(r.model)) {
+          draftRoles[roleId] = { pool: poolId, model: draftPools[poolId].models[0] };
+        }
+      }
+      const ok = await persistConfig(`配额池 ${label} (${poolId}) 已保存`);
+      if (ok) clearPoolForm();
+    });
+
+    document.getElementById('cancelPoolEditBtn').addEventListener('click', clearPoolForm);
+
+    loadTelemetry();
+    loadConfig();
+    resetTimer();
+  </script>
+</body>
+</html>
