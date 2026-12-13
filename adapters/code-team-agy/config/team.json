@@ -27,7 +27,7 @@
     "overmind": {
       "label": "Overmind 总规划师",
       "kind": "decision",
-      "subagentTier": "pro",
+      "subagentTier": "inherit",
       "pool": "gemini_pro",
       "model": "gemini-4-neon-high",
       "skills": [
@@ -40,7 +40,7 @@
     "coder": {
       "label": "Coder 技术总牵头 / 难点攻坚",
       "kind": "architect_spike",
-      "subagentTier": "pro",
+      "subagentTier": "inherit",
       "pool": "gemini_pro",
       "model": "gemini-4-neon-high",
       "skills": [
@@ -73,7 +73,7 @@
     "verify": {
       "label": "Verify 独立交叉验收官",
       "kind": "verification",
-      "subagentTier": "pro",
+      "subagentTier": "inherit",
       "pool": "gemini_pro",
       "model": "gemini-4-neon-medium",
       "skills": [

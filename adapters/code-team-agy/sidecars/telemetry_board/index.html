@@ -316,6 +316,24 @@
   <section id="tab-config" class="hidden">
     <div class="card">
       <h2>
+        <span>本机原生 CLI 环境自检（新机开箱向导）</span>
+        <button id="scanCliBtn" type="button">重新扫描本机 CLI</button>
+      </h2>
+      <div class="event-meta" style="margin-bottom:8px;">
+        换新电脑只需在本机登录对应原生 CLI（如 <span class="mono">mcode login</span>），在此一键扫描即可自动建池并套用推荐编排，无需手动配置 Key/URL。
+      </div>
+      <div id="cliDiscoverList" class="model-chips" style="margin-bottom:10px;">
+        <span class="badge">正在扫描本机 CLI...</span>
+      </div>
+      <div class="controls">
+        <button id="applyHybridPresetBtn" type="button" class="primary">一键启用：MiniMax池 + 推荐双池编排</button>
+        <button id="exportConfigBtn" type="button">导出配置 JSON</button>
+        <button id="importConfigBtn" type="button">导入配置 JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
         <span>角色模型配置</span>
         <span id="configModeBadge" class="badge">默认 Gemini 池</span>
       </h2>
@@ -875,6 +893,23 @@
       }
     }
 
+    async function loadCliDiscovery() {
+      const el = document.getElementById('cliDiscoverList');
+      if (!el) return;
+      el.innerHTML = '<span class="badge">正在扫描本机 CLI...</span>';
+      try {
+        const res = await apiFetch('/api/cli/discover', { method: 'GET' });
+        const data = await res.json();
+        const clis = data.clis || [];
+        el.innerHTML = clis.map((c) => c.installed
+          ? `<span class="badge ok" title="${esc(c.bin)}">${esc(c.cliAdapter)} ✅ ${esc(c.version || '')}</span>`
+          : `<span class="badge" title="${esc(c.error || '未安装')}">${esc(c.cliAdapter)} 未安装</span>`
+        ).join('');
+      } catch (err) {
+        el.innerHTML = `<span class="badge err">扫描失败: ${esc(err.message)}</span>`;
+      }
+    }
+
     async function loadConfig() {
       try {
         const res = await apiFetch('/api/config', { method: 'GET' });
@@ -915,7 +950,10 @@
         document.getElementById('tab-telemetry').classList.toggle('hidden', target !== 'telemetry');
         document.getElementById('tab-config').classList.toggle('hidden', target !== 'config');
         document.getElementById('telemetryControls').classList.toggle('hidden', target !== 'telemetry');
-        if (target === 'config') loadConfig();
+        if (target === 'config') {
+          loadConfig();
+          loadCliDiscovery();
+        }
       });
     });
 
@@ -1033,6 +1071,59 @@
       }
       const ok = await persistConfig(`配额池 ${label} (${poolId}) 已保存`);
       if (ok) clearPoolForm();
+    });
+
+    document.getElementById('scanCliBtn').addEventListener('click', loadCliDiscovery);
+
+    document.getElementById('applyHybridPresetBtn').addEventListener('click', async () => {
+      draftPools.minimax = {
+        label: 'MiniMax池',
+        builtin: false,
+        cliAdapter: 'mcode',
+        cliBin: '',
+        advisorModel: 'minimax/MiniMax-m4',
+        effort: 'low',
+        extraArgs: '',
+        fallbackPool: 'gemini_pro',
+        cooldownSeconds: 600,
+        models: ['minimax/MiniMax-M4', 'minimax/MiniMax-M3.1-Flash'],
+      };
+      if (draftRoles.worker) draftRoles.worker = { pool: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' };
+      if (draftRoles.explore) draftRoles.explore = { pool: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' };
+      const geminiDef = configState?.defaultConfig?.roles || {};
+      for (const r of ['coordinator', 'overmind', 'coder', 'verify']) {
+        if (draftRoles[r] && geminiDef[r]) {
+          draftRoles[r] = { pool: geminiDef[r].pool, model: geminiDef[r].model };
+        }
+      }
+      await persistConfig('已一键启用 MiniMax池（Worker/Explore=M3.1-Flash + 原生 M4 顾问 + low effort，规划/验收=Gemini 4）');
+    });
+
+    document.getElementById('exportConfigBtn').addEventListener('click', async () => {
+      const json = JSON.stringify({ pools: draftPools, roles: draftRoles }, null, 2);
+      try {
+        await navigator.clipboard.writeText(json);
+        setConfigStatus('已复制当前池与角色配置 JSON 到剪贴板', 'c-ok');
+      } catch {
+        window.prompt('复制以下配置 JSON：', json);
+      }
+    });
+
+    document.getElementById('importConfigBtn').addEventListener('click', async () => {
+      const raw = window.prompt('粘贴导出的配置 JSON（包含 pools 与 roles）：');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed.pools || !parsed.roles) {
+          setConfigStatus('JSON 必须包含 pools 与 roles 字段', 'c-err');
+          return;
+        }
+        draftPools = parsed.pools;
+        draftRoles = parsed.roles;
+        await persistConfig('已导入配置 JSON 并保存生效');
+      } catch (err) {
+        setConfigStatus(`导入 JSON 失败：${err.message}`, 'c-err');
+      }
     });
 
     document.getElementById('cancelPoolEditBtn').addEventListener('click', clearPoolForm);

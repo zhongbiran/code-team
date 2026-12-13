@@ -71,6 +71,24 @@ export function resolveCliBinary(cliAdapter = 'mcode', cliBin = '') {
   return preset.defaultBin || cliAdapter;
 }
 
+export async function discoverInstalledClis() {
+  const keys = Object.keys(CLI_ADAPTER_PRESETS).filter((k) => k !== 'custom');
+  const results = await Promise.all(
+    keys.map(async (cliAdapter) => {
+      const check = await testCliAvailability({ cliAdapter });
+      return {
+        cliAdapter,
+        label: CLI_ADAPTER_PRESETS[cliAdapter].label,
+        installed: check.ok,
+        bin: check.bin,
+        version: check.version || null,
+        error: check.ok ? null : check.error,
+      };
+    })
+  );
+  return results;
+}
+
 export async function testCliAvailability({ cliAdapter = 'mcode', cliBin = '' } = {}) {
   const bin = resolveCliBinary(cliAdapter, cliBin);
   if (!bin) {

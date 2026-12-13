@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp } from 'sidecar_sdk';
-import { testCliAvailability } from '../../scripts/cli-runner.mjs';
+import { discoverInstalledClis, testCliAvailability } from '../../scripts/cli-runner.mjs';
 import { getDefaultPluginDataDir, loadTeamConfig } from '../../scripts/data-paths.mjs';
 import { resetPoolHealth } from '../../scripts/pool-health.mjs';
 import {
@@ -70,6 +70,15 @@ app.api(
     return resetTeamConfigOverride();
   },
   'POST'
+);
+
+app.api(
+  '/api/cli/discover',
+  async () => {
+    const clis = await discoverInstalledClis();
+    return { ok: true, clis };
+  },
+  'GET'
 );
 
 app.api(
